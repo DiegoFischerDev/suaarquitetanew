@@ -9,23 +9,16 @@ source "${SCRIPT_DIR}/project.config.sh"
 NGINX_AVAILABLE="/etc/nginx/sites-available/${PROJECT_NAME}"
 NGINX_ENABLED="/etc/nginx/sites-enabled/${PROJECT_NAME}"
 TEMPLATE="${SCRIPT_DIR}/nginx-suaarquiteta.conf"
+HEADERS="${SCRIPT_DIR}/nginx-security-headers.conf"
 
-if [ ! -f "${TEMPLATE}" ]; then
-  echo "Erro: template nginx não encontrado em ${TEMPLATE}"
+if [ ! -f "${TEMPLATE}" ] || [ ! -f "${HEADERS}" ]; then
+  echo "Erro: templates Nginx não encontrados em ${SCRIPT_DIR}"
   exit 1
 fi
 
-if ss -tlnp | grep -q ":${PROJECT_PORT} "; then
-  OWNER="$(ss -tlnp | grep ":${PROJECT_PORT} " || true)"
-  if ! echo "${OWNER}" | grep -q "${PROJECT_PM2_NAME}\|${PROJECT_DEPLOY_PATH}"; then
-    echo "AVISO: a porta ${PROJECT_PORT} já está em uso por outro processo:"
-    echo "${OWNER}"
-    echo "Escolha outra porta em deploy/project.config.sh antes de continuar."
-    exit 1
-  fi
-fi
-
-echo "==> Instalando site Nginx: ${PROJECT_DOMAIN} → 127.0.0.1:${PROJECT_PORT}"
+echo "==> Instalando site Nginx estático: ${PROJECT_DOMAIN}"
+mkdir -p /etc/nginx/snippets
+cp "${HEADERS}" /etc/nginx/snippets/suaarquiteta-security-headers.conf
 cp "${TEMPLATE}" "${NGINX_AVAILABLE}"
 ln -sf "${NGINX_AVAILABLE}" "${NGINX_ENABLED}"
 
@@ -37,5 +30,5 @@ systemctl reload nginx
 
 echo "✓ Site ${PROJECT_NAME} instalado."
 echo "  Domínio: ${PROJECT_DOMAIN}, ${PROJECT_WWW}"
-echo "  Porta interna: ${PROJECT_PORT}"
+echo "  Pasta: ${PROJECT_DEPLOY_PATH}"
 echo "  Logs: /var/log/nginx/${PROJECT_NAME}.*.log"

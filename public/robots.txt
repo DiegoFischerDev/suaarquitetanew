@@ -1,3 +1,0 @@
-User-agent: *
-Disallow: /secreto/
-Sitemap: https://suaarquiteta.com/sitemap.xml

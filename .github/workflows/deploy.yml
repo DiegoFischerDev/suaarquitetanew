@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
     environment: production
 
@@ -18,27 +18,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
       - name: Prepare release bundle
         run: |
-          mkdir -p release
-          cp -r .next/standalone/. release/
-          mkdir -p release/.next
-          cp -r .next/static release/.next/static
-          cp -r public release/public
-          cp deploy/ecosystem.config.cjs release/ecosystem.config.cjs
-          tar -czf release.tar.gz -C release .
+          test -f site/index.html
+          tar -czf release.tar.gz -C site .
+          mkdir -p nginx-config
+          cp deploy/nginx-suaarquiteta.conf deploy/nginx-security-headers.conf deploy/apply-static-site.sh nginx-config/
+          tar -czf nginx-config.tar.gz -C nginx-config .
 
       - name: Upload release to VPS
         uses: appleboy/scp-action@v0.1.7
@@ -47,10 +33,10 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          source: release.tar.gz
+          source: "release.tar.gz,nginx-config.tar.gz"
           target: /tmp
 
-      - name: Extract and restart app
+      - name: Publish static site
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -59,30 +45,11 @@ jobs:
           port: ${{ secrets.VPS_PORT }}
           script: |
             set -euo pipefail
-            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
-
-            if ! command -v node >/dev/null 2>&1; then
-              echo "Node.js não encontrado. Rode na VPS: bash deploy/install-app-deps.sh"
-              exit 1
-            fi
-
-            if ! command -v pm2 >/dev/null 2>&1; then
-              npm install -g pm2
-              export PATH="$(npm prefix -g)/bin:$PATH"
-            fi
-
             DEPLOY_PATH="${{ secrets.VPS_DEPLOY_PATH }}"
-            mkdir -p "${DEPLOY_PATH}"
-            tar -xzf /tmp/release.tar.gz -C "${DEPLOY_PATH}"
-            rm -f /tmp/release.tar.gz
-            cd "${DEPLOY_PATH}"
-            APP_PORT="${{ secrets.VPS_APP_PORT }}"
-            if [ -z "${APP_PORT}" ]; then APP_PORT="3010"; fi
-            sed -i "s/PORT: [0-9]\\+/PORT: ${APP_PORT}/" ecosystem.config.cjs
-            if pm2 describe suaarquiteta >/dev/null 2>&1; then
-              pm2 reload ecosystem.config.cjs --only suaarquiteta --update-env
-            else
-              pm2 start ecosystem.config.cjs --only suaarquiteta
-              pm2 startup systemd -u root --hp /root || true
-            fi
-            pm2 save
+            if [ -z "${DEPLOY_PATH}" ]; then DEPLOY_PATH="/var/www/suaarquiteta"; fi
+
+            mkdir -p /tmp/suaarquiteta-nginx
+            tar -xzf /tmp/nginx-config.tar.gz -C /tmp/suaarquiteta-nginx
+            chmod +x /tmp/suaarquiteta-nginx/apply-static-site.sh
+            bash /tmp/suaarquiteta-nginx/apply-static-site.sh "${DEPLOY_PATH}" /tmp/release.tar.gz /tmp/suaarquiteta-nginx
+            rm -rf /tmp/nginx-config.tar.gz /tmp/suaarquiteta-nginx
